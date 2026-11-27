@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Странное лето</title>
+<style>
+:root{--ink:#1d2340;--dusk:#4b3f72;--glass:#7fd1c7;--peach:#ffb4a2;--haze:#f6f0ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--ink);color:var(--haze);overflow:hidden;
+  font-family:Georgia,"Times New Roman",serif}
+#game{position:relative;height:100%;max-width:640px;margin:0 auto;background-size:cover;
+  background-position:center;background-color:var(--dusk);transition:background-color .6s}
+#sprite{position:absolute;left:0;right:0;bottom:36%;text-align:center;font-size:120px;
+  line-height:1;pointer-events:none;filter:drop-shadow(0 6px 10px rgba(0,0,0,.35))}
+#box{position:absolute;left:0;right:0;bottom:0;min-height:36%;
+  padding:16px 18px calc(18px + env(safe-area-inset-bottom));
+  background:linear-gradient(to top,rgba(29,35,64,.96),rgba(29,35,64,.82))}
+#who{font:700 15px system-ui,sans-serif;color:var(--peach);margin-bottom:8px;min-height:18px;letter-spacing:.02em}
+#text{font-size:19px;line-height:1.55}
+#hint{position:absolute;right:16px;bottom:calc(10px + env(safe-area-inset-bottom));
+  font:13px system-ui,sans-serif;color:var(--glass);opacity:0}
+#choices{position:absolute;left:0;right:0;top:calc(14% + env(safe-area-inset-top));
+  padding:0 18px;display:flex;flex-direction:column;gap:12px}
+.btn{width:100%;padding:15px 16px;border:0;border-radius:14px;background:var(--haze);color:var(--ink);
+  font:600 17px system-ui,sans-serif;text-align:center}
+.btn:active{background:var(--peach)}
+.btn.alt{background:rgba(246,240,255,.14);color:var(--haze)}
+#menuBtn{position:absolute;top:calc(10px + env(safe-area-inset-top));right:10px;border:0;border-radius:10px;
+  padding:9px 13px;background:rgba(29,35,64,.6);color:var(--haze);font:14px system-ui,sans-serif}
+#title{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:14px;padding:24px;
+  background:radial-gradient(circle at 50% 28%,#6b5aa3 0%,var(--dusk) 38%,var(--ink) 100%)}
+#title h1{margin:0;font-size:44px;font-weight:400;font-style:italic;text-align:center;line-height:1.1}
+#title p{margin:0 0 26px;font:15px system-ui,sans-serif;color:var(--glass)}
+#title .btn{max-width:260px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="game">
+  <div id="sprite"></div>
+  <div id="choices"></div>
+  <div id="box"><div id="who"></div><div id="text"></div><div id="hint">дальше</div></div>
+  <button id="menuBtn">Меню</button>
+  <div id="title">
+    <h1>Странное лето</h1>
+    <p>визуальная новелла</p>
+    <button class="btn hidden" id="btnContinue">Продолжить</button>
+    <button class="btn alt" id="btnNew">Новая игра</button>
+  </div>
+</div>
+<script src="story.js"></script>
+<script>
+const KEY = "strannoe_leto_save";
+const $ = id => document.getElementById(id);
+let S = { scene: START, vars: {}, bg: "#4b3f72" };
+let cur = null, full = "", timer = null, typing = false;
+
+function hasSave() { try { return !!localStorage.getItem(KEY); } catch (e) { return false; } }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+function load() { try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && SCENES[d.scene]) { S = d; return true; } } catch (e) {} return false; }
+
+function meets(req) { return !req || Object.keys(req).every(k => (S.vars[k] || 0) >= req[k]); }
+
+function nextOf(sc) {
+  if (sc.route) { const r = sc.route.find(x => meets(x.req)); return r ? r.to : null; }
+  return sc.next || null;
+}
+
+function setBg(bg) {
+  const g = $("game");
+  if (bg.charAt(0) === "#") { g.style.backgroundImage = "none"; g.style.backgroundColor = bg; }
+  else { g.style.backgroundImage = "url(" + bg + ")"; }
+}
+
+function show(id) {
+  const sc = SCENES[id];
+  if (!sc) { toTitle(); return; }
+  cur = sc; S.scene = id;
+  if (sc.bg) S.bg = sc.bg;
+  setBg(S.bg);
+  $("sprite").textContent = sc.char && CHARS[sc.char] ? CHARS[sc.char].emoji : "";
+  $("who").textContent = sc.who || "";
+  $("choices").innerHTML = "";
+  $("hint").style.opacity = 0;
+  full = sc.text || "";
+  save();
+  startType();
+}
+
+function startType() {
+  clearInterval(timer);
+  let i = 0; typing = true; $("text").textContent = "";
+  timer = setInterval(() => {
+    i++; $("text").textContent = full.slice(0, i);
+    if (i >= full.length) finish();
+  }, 24);
+}
+
+function finish() {
+  clearInterval(timer); typing = false;
+  $("text").textContent = full;
+  if (cur.choices) {
+    const box = $("choices"); box.innerHTML = "";
+    cur.choices.filter(c => meets(c.req)).forEach(c => {
+      const b = document.createElement("button");
+      b.className = "btn"; b.textContent = c.t;
+      b.onclick = e => {
+        e.stopPropagation();
+        if (c.set) for (const k in c.set) S.vars[k] = (S.vars[k] || 0) + c.set[k];
+        show(c.to);
+      };
+      box.appendChild(b);
+    });
+  } else if (!nextOf(cur)) {
+    const b = document.createElement("button");
+    b.className = "btn"; b.textContent = "В меню";
+    b.onclick = e => { e.stopPropagation(); toTitle(); };
+    $("choices").appendChild(b);
+  } else {
+    $("hint").style.opacity = 1;
+  }
+}
+
+$("game").addEventListener("click", e => {
+  if (!$("title").classList.contains("hidden")) return;
+  if (e.target.closest("button")) return;
+  if (typing) { finish(); return; }
+  if (cur && !cur.choices) { const n = nextOf(cur); if (n) show(n); }
+});
+
+function toTitle() {
+  clearInterval(timer);
+  $("btnContinue").classList.toggle("hidden", !hasSave());
+  $("title").classList.remove("hidden");
+}
+function begin() { $("title").classList.add("hidden"); show(S.scene); }
+
+$("btnNew").onclick = () => { S = { scene: START, vars: {}, bg: "#4b3f72" }; begin(); };
+$("btnContinue").onclick = () => { if (load()) begin(); };
+$("menuBtn").onclick = e => { e.stopPropagation(); toTitle(); };
+
+toTitle();
+</script>
+</body>
+</html>
